@@ -336,8 +336,8 @@ async function boot() {
     });
     if (trust.response !== 1) return null;
     cancelCompile();
+    // Workspace trust controls imports, not the open document or its disk baseline.
     workspace = root;
-    document = null;
     return { project: path.basename(root) };
   });
   register("workspace:revoke", () => {
@@ -347,8 +347,10 @@ async function boot() {
   });
   register("document:save", async ({ source, copy }) => {
     checkedSource(source);
-    let target = document?.path,
-      baseline = document?.source ?? null;
+    const opened = document;
+    let target = opened?.path;
+    let binding = target;
+    let baseline = opened?.source ?? null;
     if (copy || !target) {
       const r = await dialog.showSaveDialog(window, {
         defaultPath: target || "untitled.mdx",
@@ -358,15 +360,22 @@ async function boot() {
       });
       if (r.canceled) return null;
       target = r.filePath;
+      binding = path.join(
+        await fs.realpath(path.dirname(target)),
+        path.basename(target),
+      );
+      // Reselecting the open file must not replace its original baseline.
       try {
-        baseline = await fs.readFile(target, "utf8");
+        binding = await fs.realpath(target);
+        if (binding !== opened?.path)
+          baseline = await fs.readFile(target, "utf8");
       } catch (e) {
         if (e.code !== "ENOENT") throw e;
-        baseline = null;
+        if (binding !== opened?.path) baseline = null;
       }
     }
     await atomicSave(target, source, baseline);
-    document = { path: target, name: path.basename(target), source };
+    document = { path: binding, name: path.basename(target), source };
     return { name: document.name };
   });
   register("workspace:compile", async (source) => {
