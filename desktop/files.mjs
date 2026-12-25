@@ -70,7 +70,8 @@ export async function resolveSaveTarget(selected, opened) {
   const stat = await targetStat(target);
   const same = { target, baseline: opened?.source };
   // A deleted open document must still conflict, even if it no longer resolves.
-  if (target === opened?.path) return same;
+  // Windows path.relative also treats a case-only change as the same path.
+  if (opened && path.relative(opened.path, target) === "") return same;
   if (!stat) return { target, baseline: null };
   if (opened) {
     // Different spellings on a case-insensitive volume, or hard links.
@@ -112,6 +113,22 @@ async function checkBaseline(file, baseline, message) {
   return Number(stat.mode);
 }
 
+async function publishNewFile(tmp, file) {
+  // A competing creator can win even after the final check. Never overwrite
+  // its entry. On volumes without hard links, copy with exclusive creation.
+  try {
+    await fs.link(tmp, file);
+  } catch (error) {
+    if (
+      !["EOPNOTSUPP", "ENOTSUP", "ENOSYS", "EPERM", "EINVAL"].includes(
+        error.code,
+      )
+    )
+      throw error;
+    await fs.copyFile(tmp, file, fs.constants.COPYFILE_EXCL);
+  }
+}
+
 export async function atomicSave(
   file,
   source,
@@ -142,7 +159,14 @@ export async function atomicSave(
         expected,
         "File changed during save. Use Save a copy.",
       );
-      await fs.rename(tmp, file);
+      if (expected !== null) return fs.rename(tmp, file);
+      try {
+        await publishNewFile(tmp, file);
+      } catch (error) {
+        if (error.code === "EEXIST")
+          throw Error("File changed during save. Use Save a copy.");
+        throw error;
+      }
     });
   } finally {
     await stream?.close();

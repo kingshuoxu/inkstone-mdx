@@ -52,19 +52,33 @@ test("an external edit while Windows is busy stops replacement, even for equal b
   assert.deepEqual(await fs.readdir(dir), ["doc.mdx"]);
 });
 
-test("an existing file appearing during a new save is never treated as a fresh baseline", async (t) => {
+for (const links of [true, false]) {
+  test(`a competing creator wins without being overwritten (hard links: ${links})`, async (t) => {
+    const { dir } = await fixture(t);
+    const copy = path.join(dir, "copy.mdx");
+    const link = fs.link;
+    t.mock.method(fs, "link", async (tmp, file) => {
+      await fs.writeFile(copy, "someone else");
+      if (!links) throw busy("ENOTSUP");
+      return link(tmp, file);
+    });
+    await assert.rejects(
+      atomicSave(copy, "draft", null, "win32"),
+      /changed during save/,
+    );
+    assert.equal(await fs.readFile(copy, "utf8"), "someone else");
+    assert.deepEqual((await fs.readdir(dir)).sort(), ["copy.mdx", "doc.mdx"]);
+  });
+}
+
+test("a new file can be saved on volumes without hard links", async (t) => {
   const { dir } = await fixture(t);
   const copy = path.join(dir, "copy.mdx");
-  const replace = t.mock.method(fs, "rename", async () => {
-    await fs.writeFile(copy, "someone else");
-    throw busy("EACCES");
+  t.mock.method(fs, "link", async () => {
+    throw busy("ENOTSUP");
   });
-  await assert.rejects(
-    atomicSave(copy, "draft", null, "win32"),
-    /changed during save/,
-  );
-  assert.equal(replace.mock.callCount(), 1);
-  assert.equal(await fs.readFile(copy, "utf8"), "someone else");
+  await atomicSave(copy, "draft", null);
+  assert.equal(await fs.readFile(copy, "utf8"), "draft");
 });
 
 for (const [platform, code, attempts] of [
