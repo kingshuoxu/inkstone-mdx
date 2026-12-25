@@ -1,6 +1,6 @@
-# Desktop workspaces (draft)
+# Desktop workspaces
 
-This edition is under active validation. It is not merged into `main`. Browser-only mode still rejects imports. Do not use this application as a hostile-code execution service.
+Browser-only mode still rejects imports. Do not use this application as a hostile-code execution service.
 
 ## Start and build
 
@@ -47,7 +47,11 @@ This is defense in depth for **trusted** projects, not a guarantee for arbitrary
 
 ## Save semantics
 
-Native saves compare the on-disk source with the open/save baseline, write a same-directory temporary file, flush and close it, recheck the baseline, then rename into place. Conflicts and failures preserve editor text; use **Save a copy** to keep both versions. Symbolic-link save targets are rejected. This is best-effort conflict detection, not an OS-wide file lock or a power-loss guarantee. Metadata beyond mode bits and the old inode are not preserved. Plaintext recovery is stored in the Electron user profile and is not a backup.
+Trusting a project changes the allowed import root. The open file keeps its save path and its last read or saved contents, including when the project does not contain it. **Save a copy** checks that same baseline when the picker returns the original file. A successful copy becomes the target for future saves. Canceling or failing a save leaves the binding unchanged.
+
+Windows retries transient access and sharing errors for a bounded time. Every replacement attempt checks the disk again. An external edit or deletion stops the save so the draft can be saved elsewhere.
+
+Native saves compare the on-disk source with the open/save baseline, write a same-directory temporary file, flush and close it, recheck the baseline, then rename into place for existing files. New files are published with a hard link so a competing creator cannot be overwritten. On volumes without hard links, an exclusive copy protects against overwrites, though readers may see a partial new file during the copy. Conflicts and failures preserve editor text; use **Save a copy** to keep both versions. Symbolic-link save targets are rejected. This is best-effort conflict detection, not an OS-wide file lock or a power-loss guarantee. Metadata beyond mode bits and the old inode are not preserved. Plaintext recovery is stored in the Electron user profile and is not a backup.
 
 ## Verification
 

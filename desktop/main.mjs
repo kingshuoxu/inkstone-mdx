@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import {
   atomicSave,
+  resolveSaveTarget,
   readDocument,
   checkedPath,
   isInside,
@@ -336,8 +337,8 @@ async function boot() {
     });
     if (trust.response !== 1) return null;
     cancelCompile();
+    // Workspace trust controls imports, not the open document or its disk baseline.
     workspace = root;
-    document = null;
     return { project: path.basename(root) };
   });
   register("workspace:revoke", () => {
@@ -347,8 +348,9 @@ async function boot() {
   });
   register("document:save", async ({ source, copy }) => {
     checkedSource(source);
-    let target = document?.path,
-      baseline = document?.source ?? null;
+    const opened = document;
+    let target = opened?.path;
+    let baseline = opened?.source ?? null;
     if (copy || !target) {
       const r = await dialog.showSaveDialog(window, {
         defaultPath: target || "untitled.mdx",
@@ -357,13 +359,7 @@ async function boot() {
         filters: [{ name: t("MDX document"), extensions: ["mdx"] }],
       });
       if (r.canceled) return null;
-      target = r.filePath;
-      try {
-        baseline = await fs.readFile(target, "utf8");
-      } catch (e) {
-        if (e.code !== "ENOENT") throw e;
-        baseline = null;
-      }
+      ({ target, baseline } = await resolveSaveTarget(r.filePath, opened));
     }
     await atomicSave(target, source, baseline);
     document = { path: target, name: path.basename(target), source };
