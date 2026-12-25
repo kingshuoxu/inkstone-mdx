@@ -20,7 +20,12 @@ import {
 import { markdown } from "@codemirror/lang-markdown";
 import { sample } from "./sample.js";
 import { PROJECT_LINKS } from "./project-links.js";
-import { readDraft, writeDraft, saveHandle, fileText } from "./storage.js";
+import {
+  readDraft,
+  writeDraft,
+  saveHandle,
+  savePickedHandle,
+} from "./storage.js";
 import {
   previewBytes,
   previewTimeout,
@@ -534,8 +539,7 @@ async function save(copy = false) {
           },
         ],
       });
-      const file = await target.getFile();
-      await saveHandle(target, snapshot, await fileText(file));
+      await savePickedHandle(target, snapshot, handle, baseline);
     } else if (target) await saveHandle(target, snapshot, baseline);
     else {
       const url = URL.createObjectURL(
@@ -736,7 +740,6 @@ if (desktop) {
   translations.register(controls);
   $("#project-open").onclick = async () => {
     try {
-      if (!canReplace()) return;
       const result = await desktop.project();
       if (!result) return;
       project = result.project;
@@ -745,7 +748,7 @@ if (desktop) {
       $("#project-revoke").hidden = false;
       $("#project-rebuild").hidden = false;
       notice(
-        "Workspace trusted for this session. Open an MDX file inside it, then choose Run preview. Installed browser dependencies are supported; no install scripts are run.",
+        "Workspace trusted for this session. Your document is unchanged. Project preview requires an MDX file inside this workspace.",
       );
     } catch (e) {
       notice(e.message);

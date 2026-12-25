@@ -1,6 +1,6 @@
-# Desktop workspaces (draft)
+# Desktop workspaces
 
-This edition is under active validation. It is not merged into `main`. Browser-only mode still rejects imports. Do not use this application as a hostile-code execution service.
+Browser-only mode still rejects imports. Do not use this application as a hostile-code execution service.
 
 ## Start and build
 
@@ -46,6 +46,10 @@ Document/component code executes in an opaque-origin `sandbox="allow-scripts"` i
 This is defense in depth for **trusted** projects, not a guarantee for arbitrary hostile JavaScript. CPU/memory denial of service can freeze or crash the app. Native compiler/parser vulnerabilities, browser vulnerabilities and races with another process modifying files are outside the guarantees. There is no runtime time/memory budget or independent security audit. If the preview hangs, quit/relaunch; the recovery draft is restored with execution paused.
 
 ## Save semantics
+
+Trusting a project changes the allowed import root. The open file keeps its save path and its last read or saved contents, including when the project does not contain it. **Save a copy** checks that same baseline when the picker returns the original file. A successful copy becomes the target for future saves. Canceling or failing a save leaves the binding unchanged.
+
+Windows retries transient access and sharing errors for a bounded time. Every replacement attempt checks the disk again. An external edit or deletion stops the save so the draft can be saved elsewhere.
 
 Native saves compare the on-disk source with the open/save baseline, write a same-directory temporary file, flush and close it, recheck the baseline, then rename into place. Conflicts and failures preserve editor text; use **Save a copy** to keep both versions. Symbolic-link save targets are rejected. This is best-effort conflict detection, not an OS-wide file lock or a power-loss guarantee. Metadata beyond mode bits and the old inode are not preserved. Plaintext recovery is stored in the Electron user profile and is not a backup.
 
