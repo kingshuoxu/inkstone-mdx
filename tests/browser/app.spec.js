@@ -142,6 +142,91 @@ test("failed native save retains dirty source", async ({ page }) => {
   await expect(page.locator(".cm-content")).toContainText("Keep me");
   expect(await page.title()).toMatch(/^•/);
 });
+test("Save a copy protects the open file and rebinds to a distinct same-name file", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    // Use real browser file handles, with only the native pickers stubbed.
+    const root = await navigator.storage.getDirectory();
+    const folder = await root.getDirectoryHandle("copies", { create: true });
+    const name = "index.mdx";
+    const original = await root.getFileHandle(name, { create: true });
+    const copy = await folder.getFileHandle(name, { create: true });
+    window.showOpenFilePicker = async () => [original];
+    window.showSaveFilePicker = () => root.getFileHandle(name);
+    window.selectCopy = () => {
+      window.showSaveFilePicker = async () => copy;
+    };
+    window.writeOriginal = async (text) => {
+      const writer = await original.createWritable();
+      await writer.write(text);
+      await writer.close();
+    };
+    window.readFiles = async () => [
+      await (await original.getFile()).text(),
+      await (await copy.getFile()).text(),
+    ];
+    await window.writeOriginal("# On disk");
+  });
+  await page.locator("#open").click();
+  await expect(page.locator(".cm-content")).toContainText("On disk");
+  await replace(page, "# Local draft");
+  await page.evaluate(() => window.writeOriginal("# External edit"));
+  await page.locator("#copy").click();
+  await expect(page.locator("#notice")).toContainText("changed on disk");
+  await expect(page.locator(".cm-content")).toContainText("Local draft");
+  await expect(page).toHaveTitle(/^•/);
+  expect(await page.evaluate(() => window.readFiles())).toEqual([
+    "# External edit",
+    "",
+  ]);
+
+  await page.evaluate(() => window.selectCopy());
+  await page.locator("#copy").click();
+  await expect(page.locator("#notice")).toContainText("Saved to disk");
+  await replace(page, "# Next edit");
+  await page.locator("#save").click();
+  await expect(page).not.toHaveTitle(/^•/);
+  expect(await page.evaluate(() => window.readFiles())).toEqual([
+    "# External edit",
+    "# Next edit",
+  ]);
+});
+test("Save aborts a staged write when another writer commits before close", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const file = await root.getFileHandle("race.mdx", { create: true });
+    const other = await root.getFileHandle("race.mdx");
+    const create = file.createWritable.bind(file);
+    file.createWritable = async () => {
+      const stream = await create();
+      const stage = stream.write.bind(stream);
+      stream.write = async (text) => {
+        await stage(text);
+        const external = await other.createWritable();
+        await external.write("# External edit");
+        await external.close();
+      };
+      return stream;
+    };
+    window.showOpenFilePicker = async () => [file];
+    window.readOriginal = async () => (await other.getFile()).text();
+  });
+  await page.locator("#open").click();
+  await expect(page.locator("#file-name")).toHaveText("race.mdx");
+  await replace(page, "# Local draft");
+  await page.locator("#save").click();
+  await expect(page.locator("#notice")).toContainText("changed during save");
+  await expect(page.locator(".cm-content")).toContainText("Local draft");
+  await expect(page).toHaveTitle(/^•/);
+  expect(await page.evaluate(() => window.readOriginal())).toBe(
+    "# External edit",
+  );
+});
 for (const repeats of [2200, 22000]) {
   test(`measure real input to next animation frame (${repeats} paragraphs)`, async ({
     page,

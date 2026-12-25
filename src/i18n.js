@@ -129,8 +129,8 @@ export const zhCN = {
   "Revoke trust": "撤销信任",
   "No trusted workspace": "尚未信任工作区",
   "Trusted this session: {project}": "本次会话已信任：{project}",
-  "Workspace trusted for this session. Open an MDX file inside it, then choose Run preview. Installed browser dependencies are supported; no install scripts are run.":
-    "已在本次会话中信任工作区。请打开其中的 MDX 文件，再选择“运行预览”。支持已安装的浏览器兼容依赖，不会运行安装脚本。",
+  "Workspace trusted for this session. Your document is unchanged. Project preview requires an MDX file inside this workspace.":
+    "本次会话已信任此工作区，当前文档保持不变。项目预览仅支持工作区内的 MDX 文件。",
   "Workspace trust revoked. Source is preserved; project imports no longer compile.":
     "已撤销工作区信任，源码保留；不再编译项目导入。",
   "Choose Run preview to compile this trusted document.":
@@ -171,6 +171,8 @@ export const zhCN = {
     "保存目标变成了符号链接，请选择“另存为”。",
   "File changed on disk. Use Save a copy to preserve both versions.":
     "文件已被其他程序修改，请另存为以保留两个版本。",
+  "Could not verify whether the selected file is the open document. Nothing was written.":
+    "无法确认所选文件是否为当前文档，未写入任何内容。",
   "File changed during save. Use Save a copy.":
     "保存期间文件发生变化，请另存为。",
   "Imports and exports are not supported. Use built-in components or inline JSX.":

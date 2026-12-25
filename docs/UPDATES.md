@@ -22,7 +22,7 @@ Published v0.1.0 has no update-check UI. Install the [latest stable release](htt
 
 Future stable releases must use a matching package version and `vX.Y.Z` tag. Installer names follow `Inkstone-MDX-X.Y.Z-mac-arm64.dmg`, `mac-x64.dmg`, `win-x64.exe`, and `linux-x86_64.AppImage`; GitHub must expose a `sha256:` asset digest. Installer size must be 1–512 MiB. Test release metadata and downloads before announcing availability.
 
-The release publisher derives the stable version/tag from package.json, requires matching release notes and exact asset names, and waits for Verify and Desktop on the same commit. Its permissions remain contents-write/actions-read for publication; no actions-write permission is used. An existing public release is never overwritten.
+The release publisher requires a Verified commit on main. It derives a newer stable version from package.json, checks both lockfile versions and the release notes, and waits for successful Verify and Desktop push runs on that exact main commit. Before publishing, it checks the draft asset names, sizes and GitHub digests and downloads the files to compare them against the build checksums. Its permissions remain contents-write/actions-read for publication; no actions-write permission is used. An existing public release is never overwritten.
 
 ## Repository and issue shortcuts
 

@@ -32,9 +32,30 @@ async function close(app, profile) {
   await app.close();
   await fs.rm(profile, { recursive: true, force: true });
 }
+async function draftDigest(page) {
+  return page.evaluate(async () => {
+    const { name, source } = JSON.parse(
+      localStorage.getItem("inkstone.draft.v1"),
+    );
+    const bytes = new TextEncoder().encode(source);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return {
+      name,
+      bytes: bytes.length,
+      sha256: Array.from(new Uint8Array(digest), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join(""),
+    };
+  });
+}
 test("near-5-MiB native edit save copy and reload", async () => {
   test.setTimeout(120000);
   const { app, page, profile } = await launch();
+  page.on("pageerror", (error) => console.error("PAGE_ERROR", error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error")
+      console.error("RENDERER_ERROR", message.text());
+  });
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ink-large-"));
   const file = path.join(dir, "large.mdx"),
     copy = path.join(dir, "copy.mdx");
@@ -69,46 +90,63 @@ test("near-5-MiB native edit save copy and reload", async () => {
       page.locator('.cm-content span[class*="ink-token-"]').first(),
     ).toBeVisible();
     await page.locator(".cm-content").focus();
+    await expect(page.locator(".cm-content")).toBeFocused();
     await page.keyboard.press("ControlOrMeta+End");
     for (let i = 0; i < 20; i++) await page.keyboard.insertText("中");
+    const expected = source + "中".repeat(20);
+    const bytes = Buffer.byteLength(expected);
+    const sha256 = hash(expected);
+    await expect(page.locator("#dirty-dot")).toHaveCSS("visibility", "visible");
+    await expect(page.locator("#draft-status")).toHaveText(
+      "Recovery draft saved locally",
+    );
+    const content = { bytes, sha256 };
+    expect(await draftDigest(page)).toEqual({ name: "large.mdx", ...content });
     await expect(page.locator(".cm-editor")).toHaveAttribute(
       "data-highlight-state",
       "ready",
       { timeout: 30000 },
     );
-    const expected = source + "中".repeat(20);
-    await page.locator("#save").click();
-    await expect
-      .poll(async () => hash(await fs.readFile(file, "utf8")))
-      .toBe(hash(expected));
-    await page.locator("#copy").click();
-    await expect
-      .poll(async () => {
-        try {
-          return hash(await fs.readFile(copy, "utf8"));
-        } catch {
-          return "";
-        }
-      })
-      .toBe(hash(expected));
+    for (const [button, target] of [
+      ["#save", file],
+      ["#copy", copy],
+    ]) {
+      await page.locator(button).click();
+      // Wait for the IPC result before opening the target. Polling the file
+      // during replacement can interfere with the Windows rename.
+      await expect(page.locator("#save")).toBeEnabled();
+      const notice = await page.locator("#notice").textContent();
+      expect(notice).toBe("Saved to disk.");
+      const name = path.basename(target);
+      await expect(page.locator("#file-name")).toHaveText(name);
+      expect(hash(await fs.readFile(target)), target).toBe(sha256);
+    }
     await page.reload();
     await expect(page.locator("#notice")).toContainText("Recovered your last");
-    expect(
-      await page.evaluate(
-        () =>
-          JSON.parse(localStorage.getItem("inkstone.draft.v1")).source.length,
-      ),
-    ).toBe(expected.length);
+    await expect(page.locator("#file-name")).toHaveText("copy.mdx");
+    expect(await draftDigest(page)).toEqual({ name: "copy.mdx", ...content });
     await expect(page.locator("iframe")).toHaveCount(0);
     console.log(
       "NATIVE_LARGE_FILE",
       JSON.stringify({
         platform: process.platform,
-        bytes: Buffer.byteLength(expected),
-        sha256: hash(expected),
+        bytes,
+        sha256,
         packaged: !!process.env.INKSTONE_EXECUTABLE,
       }),
     );
+  } catch (error) {
+    const state = await page
+      .evaluate(() => ({
+        file: document.querySelector("#file-name")?.textContent,
+        notice: document.querySelector("#notice")?.textContent,
+        draft: document.querySelector("#draft-status")?.textContent,
+        saving: document.querySelector("#save")?.disabled,
+        focused: document.activeElement?.className,
+      }))
+      .catch((e) => e.message);
+    console.error("NATIVE_LARGE_FILE_FAILURE", process.platform, state);
+    throw error;
   } finally {
     await close(app, profile);
     await fs.rm(dir, { recursive: true, force: true });

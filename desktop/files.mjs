@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 export function checkedSource(source) {
@@ -41,22 +42,90 @@ export async function readDocument(file) {
     source,
   };
 }
-export async function atomicSave(file, source, baseline) {
-  let current = null,
-    mode = 0o600;
+
+async function entryStat(file) {
   try {
-    const stat = await fs.lstat(file);
-    if (stat.isSymbolicLink())
-      throw Error("Save target became a symbolic link. Choose Save a copy.");
-    mode = stat.mode;
-    current = await fs.readFile(file, "utf8");
+    return await fs.lstat(file, { bigint: true });
   } catch (e) {
-    if (e.code !== "ENOENT") throw e;
+    if (e.code === "ENOENT") return null;
+    throw e;
   }
-  if (current !== baseline)
-    throw Error(
+}
+
+async function targetStat(file) {
+  const stat = await entryStat(file);
+  if (stat?.isSymbolicLink())
+    throw Error("Save target became a symbolic link. Choose Save a copy.");
+  if (stat && !stat.isFile())
+    throw Error("Choose a text file smaller than 5 MiB.");
+  return stat;
+}
+
+export async function resolveSaveTarget(selected, opened) {
+  // Resolve the parent once. Never follow a symlink in the final component.
+  const target = path.join(
+    await fs.realpath(path.dirname(selected)),
+    path.basename(selected),
+  );
+  const stat = await targetStat(target);
+  const same = { target, baseline: opened?.source };
+  // A deleted open document must still conflict, even if it no longer resolves.
+  if (target === opened?.path) return same;
+  if (!stat) return { target, baseline: null };
+  if (opened) {
+    // Different spellings on a case-insensitive volume, or hard links.
+    const original = await entryStat(opened.path);
+    if (original && original.dev === stat.dev && original.ino === stat.ino)
+      return same;
+  }
+  return { target, baseline: (await readDocument(target)).source };
+}
+
+// Windows sharing violations can briefly block a read or a replace. Bound
+// the wait and never remove the original as a fallback for a failed rename.
+async function retryBusy(platform, operation) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (
+        platform !== "win32" ||
+        attempt >= 6 ||
+        !["EBUSY", "EPERM", "EACCES"].includes(error.code)
+      )
+        throw error;
+      await delay(20 * 2 ** attempt);
+    }
+  }
+}
+
+async function checkBaseline(file, baseline, message) {
+  const stat = await targetStat(file);
+  if (stat === null && baseline === null) return 0o600;
+  if (
+    !stat ||
+    baseline === null ||
+    stat.size !== BigInt(baseline.length) ||
+    !(await fs.readFile(file)).equals(baseline)
+  )
+    throw Error(message);
+  return Number(stat.mode);
+}
+
+export async function atomicSave(
+  file,
+  source,
+  baseline,
+  platform = process.platform,
+) {
+  const expected = baseline === null ? null : Buffer.from(baseline, "utf8");
+  const mode = await retryBusy(platform, () =>
+    checkBaseline(
+      file,
+      expected,
       "File changed on disk. Use Save a copy to preserve both versions.",
-    );
+    ),
+  );
   const tmp = path.join(path.dirname(file), `.inkstone-${randomUUID()}.tmp`);
   let stream;
   try {
@@ -65,16 +134,16 @@ export async function atomicSave(file, source, baseline) {
     await stream.sync();
     await stream.close();
     stream = null;
-    // Recheck after writing the temporary file; this is still not an OS-wide lock.
-    let latest = null;
-    try {
-      latest = await fs.readFile(file, "utf8");
-    } catch (e) {
-      if (e.code !== "ENOENT") throw e;
-    }
-    if (latest !== baseline)
-      throw Error("File changed during save. Use Save a copy.");
-    await fs.rename(tmp, file);
+    await retryBusy(platform, async () => {
+      // Recheck the original baseline on *every* attempt, including after a
+      // sharing violation. A process can still race the final OS operation.
+      await checkBaseline(
+        file,
+        expected,
+        "File changed during save. Use Save a copy.",
+      );
+      await fs.rename(tmp, file);
+    });
   } finally {
     await stream?.close();
     await fs.rm(tmp, { force: true }).catch(() => {});

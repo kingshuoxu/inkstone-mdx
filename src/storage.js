@@ -22,6 +22,30 @@ export async function fileText(file) {
       )
     : file.text();
 }
+async function sameEntry(target, opened) {
+  if (!opened) return false;
+  if (target === opened) return true;
+  let same;
+  try {
+    same =
+      typeof target.isSameEntry === "function"
+        ? await target.isSameEntry(opened)
+        : await opened.isSameEntry?.(target);
+  } catch {
+    // A failed comparison cannot establish that this is a different file.
+  }
+  if (typeof same !== "boolean")
+    throw new Error(
+      "Could not verify whether the selected file is the open document. Nothing was written.",
+    );
+  return same;
+}
+export async function savePickedHandle(target, source, opened, baseline) {
+  // A picker can return a new handle for the same file. Keep its old baseline.
+  if (!(await sameEntry(target, opened)))
+    baseline = await fileText(await target.getFile());
+  await saveHandle(target, source, baseline);
+}
 export async function saveHandle(handle, source, baseline) {
   const current = await handle.getFile();
   if ((await fileText(current)) !== baseline)
@@ -31,6 +55,9 @@ export async function saveHandle(handle, source, baseline) {
   const writable = await handle.createWritable();
   try {
     await writable.write(source);
+    // The browser stages writes until close. Abort if the disk changed meanwhile.
+    if ((await fileText(await handle.getFile())) !== baseline)
+      throw new Error("File changed during save. Use Save a copy.");
     await writable.close();
   } catch (e) {
     try {
