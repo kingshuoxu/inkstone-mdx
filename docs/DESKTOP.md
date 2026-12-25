@@ -51,7 +51,7 @@ Trusting a project changes the allowed import root. The open file keeps its save
 
 Windows retries transient access and sharing errors for a bounded time. Every replacement attempt checks the disk again. An external edit or deletion stops the save so the draft can be saved elsewhere.
 
-Native saves compare the on-disk source with the open/save baseline, write a same-directory temporary file, flush and close it, recheck the baseline, then rename into place. Conflicts and failures preserve editor text; use **Save a copy** to keep both versions. Symbolic-link save targets are rejected. This is best-effort conflict detection, not an OS-wide file lock or a power-loss guarantee. Metadata beyond mode bits and the old inode are not preserved. Plaintext recovery is stored in the Electron user profile and is not a backup.
+Native saves compare the on-disk source with the open/save baseline, write a same-directory temporary file, flush and close it, recheck the baseline, then rename into place for existing files. New files are published with a hard link so a competing creator cannot be overwritten. On volumes without hard links, an exclusive copy protects against overwrites, though readers may see a partial new file during the copy. Conflicts and failures preserve editor text; use **Save a copy** to keep both versions. Symbolic-link save targets are rejected. This is best-effort conflict detection, not an OS-wide file lock or a power-loss guarantee. Metadata beyond mode bits and the old inode are not preserved. Plaintext recovery is stored in the Electron user profile and is not a backup.
 
 ## Verification
 

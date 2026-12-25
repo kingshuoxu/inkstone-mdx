@@ -84,6 +84,11 @@ test("Windows saves across a transient sharing violation and detects a case alia
     await expect(page.locator("#notice")).toContainText("changed on disk");
     expect(await fs.readFile(file, "utf8")).toBe("# External");
     await expect(editor).toContainText("Local");
+    await fs.unlink(file);
+    await page.locator("#copy").click();
+    await expect(page.locator("#save")).toBeEnabled();
+    await expect(page.locator("#notice")).toContainText("changed on disk");
+    await expect(fs.stat(alias)).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     if (holder && holder.exitCode === null) holder.kill();
     await app?.close();
